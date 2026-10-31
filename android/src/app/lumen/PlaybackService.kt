@@ -3,7 +3,11 @@
 package app.lumen
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
@@ -31,9 +35,18 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
 
+    // Headphones pulled out / Bluetooth dropped: pause instead of blasting the speaker.
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && LumenBridge.state.playing)
+                LumenBridge.native { LumenBridge.nativeCommand(LumenBridge.CMD_PAUSE, 0) }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         LumenBridge.appContext = applicationContext
+        registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         val p = LumenPlayer()
         player = p
         val open = PendingIntent.getActivity(
@@ -47,6 +60,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        try { unregisterReceiver(noisy) } catch (_: IllegalArgumentException) { }
         session?.release()
         session = null
         player?.release()

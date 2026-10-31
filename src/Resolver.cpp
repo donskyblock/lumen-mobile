@@ -171,7 +171,7 @@ void Resolver::tryExtensions(std::shared_ptr<Ctx> c)
         ++c->idx;
         tryExtensions(c);
     };
-    m_plugins->call(id, "source.search", {{"query", q}, {"limit", 16}}, [this, c, id, advance](bool ok, const QJsonValue& v, const QString& searchErr) {
+    m_plugins->call(id, "source.search", {{"query", q}, {"limit", 10}, {"purpose", "resolve"}}, [this, c, id, advance](bool ok, const QJsonValue& v, const QString& searchErr) {
         if (!ok && !searchErr.isEmpty()) c->lastError = searchErr;
         QVector<QPair<double, QVariantMap>> strict, loose;
         QSet<QString> seen;                      // the same upload can appear under two searches

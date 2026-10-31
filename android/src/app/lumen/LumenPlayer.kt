@@ -60,7 +60,7 @@ class LumenPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         builder
             .setPlaylist(playlist)
             .setCurrentMediaItemIndex(if (s.hasPrev) 1 else 0)
-            .setPlaybackState(Player.STATE_READY)
+            .setPlaybackState(if (s.buffering) Player.STATE_BUFFERING else Player.STATE_READY)
             .setPlayWhenReady(s.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setShuffleModeEnabled(s.shuffle)
             .setRepeatMode(when (s.repeat) { 1 -> Player.REPEAT_MODE_ALL; 2 -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF })

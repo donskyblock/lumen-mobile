@@ -71,3 +71,49 @@ build_dir="${LUMEN_BUILD_DIR:-build-android}"
   -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
   -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-Release}"
 cmake --build "$build_dir" --target apk --parallel "$jobs"
+
+# androiddeployqt's release variant is unsigned. Sign it so it can be installed;
+# use a private release key when configured, otherwise use a local debug key.
+apk_dir="$build_dir/android-build/build/outputs/apk/release"
+unsigned_apk="$apk_dir/android-build-release-unsigned.apk"
+signed_apk="$apk_dir/lumen-release.apk"
+if [[ ! -f "$unsigned_apk" ]]; then
+  echo "Expected unsigned APK not found: $unsigned_apk" >&2
+  exit 1
+fi
+
+if [[ -n "${LUMEN_ANDROID_KEYSTORE:-}" || -n "${LUMEN_ANDROID_KEY_ALIAS:-}" || -n "${LUMEN_ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+  if [[ -z "${LUMEN_ANDROID_KEYSTORE:-}" || -z "${LUMEN_ANDROID_KEY_ALIAS:-}" || -z "${LUMEN_ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+    echo "Set LUMEN_ANDROID_KEYSTORE, LUMEN_ANDROID_KEY_ALIAS, and LUMEN_ANDROID_KEYSTORE_PASSWORD together." >&2
+    exit 2
+  fi
+  signing_keystore="$LUMEN_ANDROID_KEYSTORE"
+  signing_alias="$LUMEN_ANDROID_KEY_ALIAS"
+  signing_store_pass="$LUMEN_ANDROID_KEYSTORE_PASSWORD"
+  signing_key_pass="${LUMEN_ANDROID_KEY_PASSWORD:-$LUMEN_ANDROID_KEYSTORE_PASSWORD}"
+else
+  signing_keystore="$HOME/.config/lumen-mobile/debug.keystore"
+  signing_alias="androiddebugkey"
+  signing_store_pass="android"
+  signing_key_pass="android"
+  if [[ ! -f "$signing_keystore" ]]; then
+    mkdir -p "$(dirname "$signing_keystore")"
+    keytool -genkeypair -v -keystore "$signing_keystore" -storepass "$signing_store_pass" \
+      -alias "$signing_alias" -keypass "$signing_key_pass" -dname "CN=Lumen Debug,O=Lumen,C=GB" \
+      -validity 10000 -keyalg RSA -keysize 2048
+  fi
+fi
+
+apksigner=""
+for candidate in "$sdk"/build-tools/*/apksigner; do
+  [[ -x "$candidate" ]] && apksigner="$candidate"
+done
+if [[ -z "$apksigner" ]]; then
+  echo "Android apksigner not found under $sdk/build-tools. Install Android build-tools." >&2
+  exit 2
+fi
+"$apksigner" sign --ks "$signing_keystore" --ks-key-alias "$signing_alias" \
+  --ks-pass "pass:$signing_store_pass" --key-pass "pass:$signing_key_pass" \
+  --out "$signed_apk" "$unsigned_apk"
+"$apksigner" verify "$signed_apk"
+echo "Signed APK: $signed_apk"

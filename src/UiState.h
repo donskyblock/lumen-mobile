@@ -2,6 +2,10 @@
 #include "Db.h"
 #include <QObject>
 #include <QVariant>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#include <QCoreApplication>
+#endif
 
 // Tiny persistent key/value store for QML (window size, last page, panel state).
 class UiState : public QObject {
@@ -19,6 +23,18 @@ public:
 #endif
     }
     bool mobile() const { return isMobile(); }
+    // Back at the top level: send the app to the background instead of closing it, so music keeps playing
+    // (closing the Qt activity ends the whole process). False where that does not apply; the caller then closes.
+    Q_INVOKABLE bool moveToBackground() const
+    {
+#ifdef Q_OS_ANDROID
+        QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid()) return false;
+        return activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
+#else
+        return false;
+#endif
+    }
     Q_INVOKABLE int intValue(const QString& key, int def) const { return Db::get().kv("ui." + key, QString::number(def)).toInt(); }
     Q_INVOKABLE QString stringValue(const QString& key, const QString& def) const { return Db::get().kv("ui." + key, def); }
     Q_INVOKABLE bool boolValue(const QString& key, bool def) const { return Db::get().kv("ui." + key, def ? "1" : "0") == "1"; }

@@ -16,7 +16,8 @@ class YtdlpRunner : public QObject {
     Q_OBJECT
 public:
     using QObject::QObject;
-    virtual void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done) = 0;
+    // `background`: low-priority work (recommendations) that must not starve what the listener is waiting for.
+    virtual void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done, bool background = false) = 0;
 };
 
 // Desktop/tests: a yt-dlp executable ($LUMEN_YTDLP, else "yt-dlp" on PATH). Android: the yt-dlp that ships inside the app.

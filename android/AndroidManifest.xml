@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Keep playing with the screen off -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -54,6 +55,11 @@
           <meta-data
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+
+          <!-- Qt freezes its event loop when the activity stops (screen off / app minimised). Lumen's player, queue,
+               gapless hand-over and stream look-ups all run on that loop, so without this the next song never starts
+               in the background. The window is not drawn while hidden, so nothing is wasted. -->
+          <meta-data android:name="android.app.background_running" android:value="true" />
         </activity>
 
         <!-- Media session: notification / lock screen / headset buttons / Android Auto -->

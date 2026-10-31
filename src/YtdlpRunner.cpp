@@ -27,7 +27,7 @@ QString lastLine(const QByteArray& err)
 class ProcessRunner : public YtdlpRunner {
 public:
     using YtdlpRunner::YtdlpRunner;
-    void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done) override
+    void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done, bool) override
     {
         QString exe = qEnvironmentVariable("LUMEN_YTDLP");
         if (exe.isEmpty()) exe = QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
@@ -74,7 +74,7 @@ public:
 class AndroidRunner : public YtdlpRunner {
 public:
     using YtdlpRunner::YtdlpRunner;
-    void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done) override
+    void run(const QStringList& args, int timeoutMs, std::function<void(YtdlpResult)> done, bool background) override
     {
         auto* w = new QFutureWatcher<QByteArray>(this);
         connect(w, &QFutureWatcher<QByteArray>::finished, this, [w, done] {
@@ -87,7 +87,7 @@ public:
             w->deleteLater();
             done(std::move(r));
         });
-        w->setFuture(QtConcurrent::run([args, timeoutMs]() -> QByteArray {
+        w->setFuture(QtConcurrent::run([args, timeoutMs, background]() -> QByteArray {
             QJniEnvironment env;                                   // attaches this worker thread to the JVM
             jclass str = env.findClass("java/lang/String");
             jobjectArray arr = env->NewObjectArray(args.size(), str, nullptr);
@@ -96,9 +96,10 @@ public:
                 env->SetObjectArrayElement(arr, i, s.object<jstring>());
             }
             QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+            ctx = ctx.callObjectMethod("getApplicationContext", "()Landroid/content/Context;");
             QJniObject res = QJniObject::callStaticObjectMethod("app/lumen/YtdlpBridge", "run",
-                                                                "(Landroid/content/Context;[Ljava/lang/String;I)Ljava/lang/String;",
-                                                                ctx.object(), arr, jint((timeoutMs + 999) / 1000));
+                                                                "(Landroid/content/Context;[Ljava/lang/String;IZ)Ljava/lang/String;",
+                                                                ctx.object(), arr, jint((timeoutMs + 999) / 1000), jboolean(background));
             env->DeleteLocalRef(arr);
             if (!res.isValid()) return R"({"ok":false,"err":"yt-dlp is not available in this build"})";
             return res.toString().toUtf8();

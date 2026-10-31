@@ -11,7 +11,7 @@
 
 namespace {
 AndroidMedia* g_media = nullptr;
-enum Cmd { CmdPlay = 0, CmdPause = 1, CmdNext = 2, CmdPrev = 3, CmdSeek = 4, CmdToggleShuffle = 5, CmdSetRepeat = 6 };
+enum Cmd { CmdPlay = 0, CmdPause = 1, CmdNext = 2, CmdPrev = 3, CmdSeek = 4, CmdToggleShuffle = 5, CmdSetRepeat = 6, CmdDuck = 7 };
 
 // Android calls in from its own threads; the models belong to the GUI thread.
 template <class F>
@@ -80,7 +80,7 @@ AndroidMedia::AndroidMedia(Player* player, Library* library, Playlists* playlist
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(60);                          // several signals fire for one track change; send one update
     connect(&m_debounce, &QTimer::timeout, this, &AndroidMedia::push);
-    for (auto sig : {&Player::trackChanged, &Player::playingChanged, &Player::modeChanged, &Player::queueChanged, &Player::seeked})
+    for (auto sig : {&Player::trackChanged, &Player::playingChanged, &Player::modeChanged, &Player::queueChanged, &Player::seeked, &Player::resolvingChanged})
         connect(player, sig, &m_debounce, qOverload<>(&QTimer::start));
 
     QJniEnvironment env;
@@ -103,6 +103,7 @@ void AndroidMedia::command(int cmd, qint64 arg)
 {
     switch (cmd) {
     case CmdPlay:  if (!m_player->playing()) m_player->toggle(); break;
+    case CmdDuck:  m_player->setDuck(arg != 0); break;
     case CmdPause: if (m_player->playing()) m_player->toggle(); break;
     case CmdNext:  m_player->next(); break;
     case CmdPrev:  m_player->previous(); break;
@@ -124,10 +125,10 @@ void AndroidMedia::push()
     if (!cover.startsWith(QLatin1String("http"))) cover = m_browse->coverFile(m_player->cover(), 512);
     QJniObject::callStaticMethod<void>(
         "app/lumen/LumenBridge", "pushState",
-        "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZZZLjava/lang/String;ZI)V",
+        "(ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZZZLjava/lang/String;ZIZ)V",
         jboolean(has), QJniObject::fromString(id).object<jstring>(), QJniObject::fromString(m_player->title()).object<jstring>(),
         QJniObject::fromString(m_player->artist()).object<jstring>(), QJniObject::fromString(m_player->album()).object<jstring>(),
         jlong(m_player->duration()), jlong(m_player->position()), jboolean(m_player->playing()),
-        jboolean(has), jboolean(has), QJniObject::fromString(cover).object<jstring>(), jboolean(m_player->shuffle()), jint(m_player->repeat()));
+        jboolean(has), jboolean(has), QJniObject::fromString(cover).object<jstring>(), jboolean(m_player->shuffle()), jint(m_player->repeat()), jboolean(m_player->resolving()));
 }
 #endif

@@ -12,8 +12,14 @@
 namespace {
 
 // Tried in order until one yields an address that really opens. An empty string means yt-dlp's own default.
-const QStringList kClients = {QStringLiteral("youtube:player_client=web_music,web"), QString(),
-                              QStringLiteral("youtube:player_client=tv,mweb"), QStringLiteral("youtube:player_client=ios")};
+// As of yt-dlp 2026.10 the web, web_music, mweb, ios and android_vr clients all need a PO token for audio streams,
+// which Lumen cannot provide, so asking for them only costs a round trip. tv_samsung and tv give normal https audio
+// (they need the JS challenge solver); visionos needs no JavaScript at all and is the safety net when the solver is
+// unavailable. `skip=translated_subs` drops the ~160 caption translations from the JSON we never read.
+const QStringList kClients = {QStringLiteral("youtube:player_client=tv_samsung;skip=translated_subs"),
+                              QStringLiteral("youtube:player_client=visionos;skip=translated_subs"),
+                              QString(),
+                              QStringLiteral("youtube:player_client=tv;skip=translated_subs")};
 const QString kAudioFormat = QStringLiteral("bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio/best");
 constexpr qint64 kResolveBudgetMs = 40000;
 const QSet<QString> kBrowsers = {"firefox", "chrome", "chromium", "brave", "edge", "vivaldi", "opera", "safari"};
@@ -211,8 +217,12 @@ void YtdlpExtension::search(const QJsonObject& p, PluginReply cb, PluginPartial 
 {
     const QString q = p.value("query").toString().trimmed();
     const int limit = qMax(4, p.contains("limit") ? p.value("limit").toInt(10) : 10);
-    const int half = qMax(4, (limit + 1) / 2);
+    const bool single = p.value("purpose").toString() == QLatin1String("resolve");
+    const int half = single ? qMax(6, limit) : qMax(4, (limit + 1) / 2);
 
+    // Looking for the stream of ONE known song (Resolver) only needs YouTube; SoundCloud would double the yt-dlp
+    // processes on a phone for nothing.
+    const bool youtubeOnly = p.value("purpose").toString() == QLatin1String("resolve");
     struct State { QVector<QJsonObject> yt, sc; QStringList errors; int pending = 2; PluginReply cb; PluginPartial partial; int limit = 10; };
     auto st = std::make_shared<State>();
     st->cb = std::move(cb);
@@ -256,8 +266,9 @@ void YtdlpExtension::search(const QJsonObject& p, PluginReply cb, PluginPartial 
                           if (--st->pending == 0) finish();
                       });
     };
+    if (youtubeOnly) st->pending = 1;
     site(QStringLiteral("ytsearch"), QStringLiteral("YouTube"), true);
-    site(QStringLiteral("scsearch"), QStringLiteral("SoundCloud"), false);
+    if (!youtubeOnly) site(QStringLiteral("scsearch"), QStringLiteral("SoundCloud"), false);
 }
 
 void YtdlpExtension::recommend(const QJsonObject& p, PluginReply cb)
@@ -293,7 +304,7 @@ void YtdlpExtension::recommend(const QJsonObject& p, PluginReply cb)
                                     }
                                 }
                                 finalize();
-                            });
+                            }, true);
     };
 
     // First choice is YouTube's own "Mix" for that song: find the song's video, then read the RD<id> playlist.
@@ -317,8 +328,8 @@ void YtdlpExtension::recommend(const QJsonObject& p, PluginReply cb)
                                                       rows->append(rowOf(e, url, QStringLiteral("YouTube Mix")));
                                                   }
                                               stepAuth();
-                                          });
-                  });
+                                          }, true);
+                  }, true);
 }
 
 // ---- resolve: try each YouTube client until one gives an address that really opens ----------

@@ -42,7 +42,13 @@ Player::Player(AudioEngine* engine, Library* lib, PluginManager* plugins, QObjec
 
 Player::~Player() { finishListen(); }
 
-void Player::applyGain() { m_engine->setGain(float(m_volume * m_volume)); }   // gentle perceptual curve
+void Player::applyGain() { m_engine->setGain(float(m_volume * m_volume * (m_duck ? 0.2 : 1.0))); }   // gentle perceptual curve
+
+void Player::setDuck(bool on) { if (m_duck == on) return; m_duck = on; applyGain(); }
+
+// With the window gone (screen off, app in the background) nobody reads the position 10 times a second; once every
+// 500 ms is plenty for the media notification, gapless hand-over and end-of-queue detection.
+void Player::setUiActive(bool on) { m_timer.setInterval(on ? 100 : 500); }
 
 // Full-length remote audio is still streamed on demand. Once a catalog song
 // has earned a repeat listen, fetch a copy in the background so the next play

@@ -53,6 +53,9 @@ public:
     QString cover() const { return cur() ? cur()->coverKey : QString(); }
     QString coverUrl() const { return cur() ? cur()->coverUrl : QString(); }
     bool resolving() const { return m_resolving; }
+    // Android: another app (navigation prompt, call) asked us to get quieter / the screen is off.
+    void setDuck(bool on);
+    void setUiActive(bool on);      // slows the position ticks while no window is visible
     std::optional<Track> currentTrack() const { return cur() ? std::optional<Track>(*cur()) : std::nullopt; }
     QString quality() const { return cur() ? cur()->quality() : QString(); }
     QString codec() const { return cur() ? cur()->codec : QString(); }
@@ -143,6 +146,7 @@ private:
     void onNextConsumed(qint64 token);
     void setPlaying(bool p);
     void applyGain();
+    bool m_duck = false;
     QString cachedStream(const QString& logicalPath) const;
     void cacheStream(const Track& track, const Resolved& resolved);
     void pruneStreamCache() const;

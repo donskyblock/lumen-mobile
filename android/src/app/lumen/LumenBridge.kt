@@ -2,6 +2,11 @@ package app.lumen
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +31,7 @@ object LumenBridge {
     const val CMD_SEEK = 4            // arg = position in ms
     const val CMD_TOGGLE_SHUFFLE = 5
     const val CMD_SET_REPEAT = 6      // arg = Lumen mode: 0 off, 1 all, 2 one
+    const val CMD_DUCK = 7            // arg = 1 play quieter (navigation prompt), 0 back to normal
 
     class State(
         val hasTrack: Boolean = false,
@@ -41,6 +47,7 @@ object LumenBridge {
         val cover: String = "",       // a file name in the cover cache, or an http(s) address
         val shuffle: Boolean = false,
         val repeat: Int = 0,          // Lumen: 0 off, 1 all, 2 one
+        val buffering: Boolean = false, // looking up / opening a stream: nothing to hear yet
     )
 
     @Volatile var state = State()
@@ -75,12 +82,68 @@ object LumenBridge {
     fun pushState(
         hasTrack: Boolean, id: String, title: String, artist: String, album: String,
         durationMs: Long, positionMs: Long, playing: Boolean, hasPrev: Boolean, hasNext: Boolean,
-        cover: String, shuffle: Boolean, repeat: Int,
+        cover: String, shuffle: Boolean, repeat: Int, buffering: Boolean,
     ) {
-        state = State(hasTrack, id, title, artist, album, durationMs, positionMs, playing, hasPrev, hasNext, cover, shuffle, repeat)
+        state = State(hasTrack, id, title, artist, album, durationMs, positionMs, playing, hasPrev, hasNext, cover, shuffle, repeat, buffering)
         main.post {
             if (hasTrack) connectService()
+            syncPlaybackResources()
             for (l in listeners) l()
+        }
+    }
+
+    // ---- keeping playback alive and polite --------------------------------------------------------
+    // The audio itself is made by C++ (miniaudio), so nothing Android-side knows about it unless we say so:
+    //  * audio focus: a call or a navigation prompt in the car must pause / lower Lumen, and Lumen must not talk over them
+    //  * a partial wake lock + Wi-Fi lock: the decoder and the network stream are ordinary threads; without these the
+    //    CPU and radio sleep with the screen off and the music stutters or stops
+    private var focusRequest: AudioFocusRequest? = null
+    private var pausedByFocus = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                send(CMD_DUCK, 0)
+                if (pausedByFocus) { pausedByFocus = false; send(CMD_PLAY, 0) }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> send(CMD_DUCK, 1)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { if (state.playing) { pausedByFocus = true; send(CMD_PAUSE, 0) } }
+            AudioManager.AUDIOFOCUS_LOSS -> { pausedByFocus = false; focusRequest = null; send(CMD_DUCK, 0); if (state.playing) send(CMD_PAUSE, 0) }
+        }
+    }
+
+    private fun send(cmd: Int, arg: Long) { native { nativeCommand(cmd, arg) } }
+
+    private fun syncPlaybackResources() {
+        val ctx = appContext ?: return
+        val wanted = state.hasTrack && state.playing
+        if (wanted) {
+            if (focusRequest == null) {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setOnAudioFocusChangeListener(focusListener, main)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+                if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusRequest = req
+                else { send(CMD_PAUSE, 0); return }          // someone else (a call) owns the audio right now
+            }
+            if (wakeLock?.isHeld != true) {
+                val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lumen:playback").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+                @Suppress("DEPRECATION")
+                val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "lumen:playback").apply { setReferenceCounted(false); acquire() }
+            }
+        } else {
+            if (!pausedByFocus) {
+                focusRequest?.let { (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it) }
+                focusRequest = null
+            }
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            if (wifiLock?.isHeld == true) wifiLock?.release()
         }
     }
 

@@ -14,6 +14,7 @@ class LumenActivity : QtActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LumenBridge.appContext = applicationContext
+        YtdlpBridge.warmUp(applicationContext)      // extract Python + bring yt-dlp up to date before the first song needs it
         val wanted = ArrayList<String>()
         if (Build.VERSION.SDK_INT >= 33) {
             wanted += Manifest.permission.READ_MEDIA_AUDIO       // the music library

@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 OUT_LOCK = threading.Lock()
 
 # Tried in order until one yields an address that really opens. None = yt-dlp's own default.
-YOUTUBE_CLIENTS = ["youtube:player_client=web_music,web", None, "youtube:player_client=tv,mweb", "youtube:player_client=ios"]
+YOUTUBE_CLIENTS = ["youtube:player_client=tv_samsung;skip=translated_subs", "youtube:player_client=visionos;skip=translated_subs", None, "youtube:player_client=tv;skip=translated_subs"]
 AUDIO_FORMAT = "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio/best"
 RESOLVE_BUDGET = 40          # seconds for everything one resolve may spend
 COMMON = ["--ignore-config", "--no-warnings", "--socket-timeout", "10", "--retries", "2", "--extractor-retries", "2"]
@@ -87,7 +87,8 @@ def run(args, timeout):
 def search(p, partial=None):
     q = p.get("query", "").strip()
     limit = max(4, int(p.get("limit", 10)))
-    half = max(4, (limit + 1) // 2)
+    single = p.get("purpose") == "resolve"      # one known song: YouTube only, no SoundCloud process
+    half = max(6, limit) if single else max(4, (limit + 1) // 2)
     per_site = {}
     errors = []
     def one_site(prefix, label):
@@ -113,7 +114,7 @@ def search(p, partial=None):
     # These are independent network searches. Run them concurrently and notify
     # Lumen as each platform answers instead of making SoundCloud wait for YouTube.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(one_site, prefix, label) for prefix, label in (("ytsearch", "YouTube"), ("scsearch", "SoundCloud"))]
+        futures = [pool.submit(one_site, prefix, label) for prefix, label in ((("ytsearch", "YouTube"),) if single else (("ytsearch", "YouTube"), ("scsearch", "SoundCloud")))]
         for future in as_completed(futures):
             label, rows, error = future.result()
             per_site[label] = rows

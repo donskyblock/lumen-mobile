@@ -15,6 +15,18 @@ extern "C" {
 
 namespace {
 size_t nextPow2(size_t v) { size_t p = 1; while (p < v) p <<= 1; return p; }
+
+// FFmpeg calls this while it blocks on the network; returning 1 aborts the read. Without it, stopping or skipping a
+// stalled stream blocked the UI thread (haltThread joins the decoder) for up to the 15 s network timeout.
+int interruptCb(void* flag) { return static_cast<std::atomic<bool>*>(flag)->load() ? 1 : 0; }
+
+#ifdef Q_OS_ANDROID
+// Phones: ~5 s of audio buffered. The decoder thread can be delayed for a second or two when the screen is off
+// and the CPU is in a low-power state; a 1 s buffer then underruns (the "choppy in the background" symptom).
+constexpr int kBufferSeconds = 5;
+#else
+constexpr int kBufferSeconds = 1;
+#endif
 }
 
 AudioEngine::AudioEngine(QObject* parent) : QObject(parent) {}
@@ -185,7 +197,7 @@ bool AudioEngine::ensureDevice(int rate, int ch)
     if (m_dev) { ma_device_uninit(m_dev); delete m_dev; m_dev = nullptr; m_devRunning = false; }
     {
         std::lock_guard<std::mutex> lk(m_mx);
-        m_cap = nextPow2(size_t(rate));            // ~1 s of audio
+        m_cap = nextPow2(size_t(rate) * kBufferSeconds);
         m_ring.assign(m_cap * ch, 0.0f);
     }
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
@@ -197,6 +209,12 @@ bool AudioEngine::ensureDevice(int rate, int ch)
     cfg.performanceProfile = ma_performance_profile_conservative;
     cfg.periodSizeInMilliseconds = 20;
     cfg.pulse.pStreamNamePlayback = "Lumen";
+#ifdef Q_OS_ANDROID
+    // Tell Android this is music, so audio focus, volume keys, Bluetooth and the car treat it as such.
+    cfg.aaudio.usage = ma_aaudio_usage_media;
+    cfg.aaudio.contentType = ma_aaudio_content_type_music;
+    cfg.opensl.streamType = ma_opensl_stream_type_media;
+#endif
 
     m_dev = new ma_device;
     m_devRate = rate; m_devCh = ch;
@@ -288,6 +306,8 @@ bool AudioEngine::decodeOne(const Job& job)
 
     const QByteArray p = job.path.toUtf8();
     AVDictionary* opts = nullptr;
+    fmt = avformat_alloc_context();
+    if (fmt) { fmt->interrupt_callback.callback = &interruptCb; fmt->interrupt_callback.opaque = &m_stop; }
     if (job.path.contains("://")) {          // streamed from an extension
         av_dict_set(&opts, "reconnect", "1", 0);
         av_dict_set(&opts, "reconnect_streamed", "1", 0);
@@ -296,6 +316,11 @@ bool AudioEngine::decodeOne(const Job& job)
         av_dict_set(&opts, "reconnect_on_http_error", "5xx", 0);
         av_dict_set(&opts, "rw_timeout", "15000000", 0);
         av_dict_set(&opts, "user_agent", "Lumen/0.2", 0);
+        // Start sooner: stream info needs a few hundred KB, not FFmpeg's default 5 MB / 5 s probe.
+        av_dict_set(&opts, "probesize", "524288", 0);
+        av_dict_set(&opts, "analyzeduration", "1000000", 0);
+        av_dict_set(&opts, "multiple_requests", "1", 0);
+        av_dict_set(&opts, "http_persistent", "1", 0);
         if (!job.headers.isEmpty()) av_dict_set(&opts, "headers", job.headers.toUtf8().constData(), 0);
     }
     const bool remote = job.path.contains("://");

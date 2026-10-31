@@ -157,7 +157,8 @@ int main(int argc, char** argv)
         }
         // The first launch asks for permission to read audio files while the first scan is already running (and
         // finds nothing). Coming back from that prompt, scan again if the library is still empty.
-        QObject::connect(&app, &QGuiApplication::applicationStateChanged, &library, [&library](Qt::ApplicationState st) {
+        QObject::connect(&app, &QGuiApplication::applicationStateChanged, &library, [&library, &player](Qt::ApplicationState st) {
+            player.setUiActive(st == Qt::ApplicationActive);
             if (st == Qt::ApplicationActive && library.trackCount() == 0 && !library.folders().isEmpty()) library.rescan();
         });
     }

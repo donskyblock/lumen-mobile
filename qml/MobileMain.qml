@@ -214,7 +214,7 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onSpacePressed: Player.toggle()
-        Keys.onBackPressed: (e) => { e.accepted = true; win.close() }
+        Keys.onBackPressed: (e) => { e.accepted = true; if (!(Player.hasTrack && Ui.moveToBackground())) win.close() }
 
         // ---- top bar ----
         Item {

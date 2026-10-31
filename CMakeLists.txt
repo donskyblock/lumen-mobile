@@ -8,7 +8,6 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(OPENSSL_ROOT_DIR "$ENV{HOME}/android-openssl/install")
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick Concurrent Network)
 find_package(Threads REQUIRED)
 if(NOT ANDROID)
@@ -69,10 +68,17 @@ qt_add_executable(lumen
   src/WavyProgress.cpp     src/WavyProgress.h
   src/miniaudio_impl.cpp
 )
-set_property(TARGET lumen APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
-  "$ENV{HOME}/android-openssl/install/arm64-v8a/libcrypto_3.so"
-  "$ENV{HOME}/android-openssl/install/arm64-v8a/libssl_3.so"
-)
+if(ANDROID)
+  # Shared OpenSSL 3 for Qt's own TLS (tools/android/fetch-openssl.sh). Without it every https request made through Qt fails.
+  set(LUMEN_OPENSSL_SHARED "${CMAKE_SOURCE_DIR}/android-deps/openssl/${ANDROID_ABI}")
+  foreach(f libssl_3.so libcrypto_3.so)
+    if(NOT EXISTS "${LUMEN_OPENSSL_SHARED}/${f}")
+      message(FATAL_ERROR "Missing ${LUMEN_OPENSSL_SHARED}/${f}\nRun tools/android/fetch-openssl.sh first (see docs/ANDROID.md).")
+    endif()
+  endforeach()
+  set_property(TARGET lumen APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+    "${LUMEN_OPENSSL_SHARED}/libcrypto_3.so" "${LUMEN_OPENSSL_SHARED}/libssl_3.so")
+endif()
 
 file(GLOB QML_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS qml/*.qml qml/*.js)
 qt_add_resources(lumen "qml" PREFIX "/" FILES ${QML_FILES})
