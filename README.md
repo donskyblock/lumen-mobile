@@ -5,7 +5,7 @@ Material 3 look, no Electron, no QtWebEngine.
 
 ## Info
 
-This is an offshoot of [lumen](https://github.com/donskyblock/lumen) this is a mobile app designed to resonate as closely as possible with the same level of functionality as found with the desktop client. Updates may come to here first or after the desktop client, whilst some may not come to here or may not come to the desktop client due to the nature of them. Also due to the fact we are doing this Using Native UI not something like electron the PORT may not be 1/1 parity in certian aspects but about as damnn close as you can get.
+This is an offshoot of [lumen](https://github.com/donskyblock/lumen) a mobile app designed to match the desktop client's functionality as closely as possible. Updates may come to here first or after the desktop client, whilst some may not come to here or may not come to the desktop client due to the nature of them. Because it uses a native UI rather than something like Electron, the port may not reach exact parity in every area, but it gets as close as a native port allows.
 
 ## What is in it
 
